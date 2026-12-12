@@ -20,17 +20,25 @@ api.interceptors.request.use((config) => {
 });
 
 // Interceptor para atrapar 401 Unauthorized de forma global
-api.interceptors.response.use((response) => response, (error) => {
-  if (error.response?.status === 401) {
-    // Si expira o es inválido, limpiamos sesión. 
-    // Evitamos redirecciones aquí directas por si es un error puntual,
-    // el AuthStore se encargará de esto a través de listeners o llamadas directas.
-    localStorage.removeItem('cudii_token');
-    localStorage.removeItem('cudii_user');
-    window.location.href = '/login';
-  }
-  return Promise.reject(error);
-});
+api.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const requestUrl = error.config?.url ?? '';
+      const esRutaAutenticacion = requestUrl.includes('/auth/login');
+      const estaEnLogin = window.location.pathname === '/login';
+
+      // No recargar la vista cuando el 401 proviene del propio formulario de login,
+      // para permitir que LoginView muestre el mensaje de error al usuario.
+      if (!esRutaAutenticacion && !estaEnLogin) {
+        localStorage.removeItem('cudii_token');
+        localStorage.removeItem('cudii_user');
+        window.location.href = '/login';
+      }
+    }
+    return Promise.reject(error);
+  },
+);
 
 /**
  * Extrae un mensaje legible de un error desconocido de Axios.

@@ -1,15 +1,41 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuthStore } from '../store/useAuthStore';
 import { useThemeStore } from '../store/useThemeStore';
-import { api } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 
+/**
+ * Traduce un error de inicio de sesión en un mensaje claro para el usuario.
+ * @param error Error capturado durante la petición de login.
+ * @returns Mensaje legible indicando la causa del fallo.
+ */
+function obtenerMensajeErrorLogin(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    if (!error.response) {
+      return 'No se pudo conectar con el servidor. Verifica tu conexión e intenta de nuevo.';
+    }
+    if (error.response.status === 429) {
+      return 'Demasiados intentos de inicio de sesión. Espera un minuto e intenta de nuevo.';
+    }
+    if (error.response.status >= 500) {
+      return 'Error interno del servidor al iniciar sesión. Intenta más tarde.';
+    }
+  }
+  return errorMessage(error, 'Error al iniciar sesión, verifica tus credenciales');
+}
+
+/**
+ * Vista principal de inicio de sesión de CUDII POS.
+ * @returns Formulario de autenticación con retroalimentación visual de errores.
+ */
 export default function LoginView() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMensaje, setErrorMensaje] = useState<string | null>(null);
   const navigate = useNavigate();
   const login = useAuthStore((state) => state.login);
   const isDarkMode = useThemeStore((state) => state.isDarkMode);
@@ -17,27 +43,32 @@ export default function LoginView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMensaje(null);
     setLoading(true);
 
     try {
-      const response = await api.post('/auth/login', { email, password });
-      
+      const correoNormalizado = email.trim().toLowerCase();
+      const response = await api.post('/auth/login', {
+        email: correoNormalizado,
+        password,
+      });
+
       const { access_token, user } = response.data;
       login(access_token, user);
-      
+
       toast.success(`¡Bienvenido ${user.nombre}!`);
-      
+
       // Si es un CAJERO mandarlo directo a /pos, si es ADMIN al Dashboard
       if (user.rol === 'CAJERO') {
         navigate('/pos');
       } else {
         navigate('/');
       }
-    } catch (error) {
-      const axiosError = error as { response?: { data?: { message?: string | string[] } } };
-      const apiMsg = axiosError.response?.data?.message;
-      const errorMessage = Array.isArray(apiMsg) ? apiMsg[0] : (apiMsg || 'Error al iniciar sesión, verifica tus credenciales');
-      toast.error(errorMessage);
+    } catch (error: unknown) {
+      console.error('[LoginView] Error al iniciar sesión:', error);
+      const mensaje = obtenerMensajeErrorLogin(error);
+      setErrorMensaje(mensaje);
+      toast.error(mensaje);
     } finally {
       setLoading(false);
     }
@@ -87,7 +118,19 @@ export default function LoginView() {
         {/* Form Container */}
         <div className="bg-surface border border-on-surface/10 rounded-3xl p-6 sm:p-8 shadow-sm">
           <form onSubmit={handleSubmit} className="space-y-6">
-            
+            {/* Alerta visual persistente de error de inicio de sesión */}
+            {errorMensaje && (
+              <div
+                role="alert"
+                className="flex items-start gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
+              >
+                <span className="material-symbols-outlined !text-[20px] shrink-0 mt-0.5">
+                  error
+                </span>
+                <span>{errorMensaje}</span>
+              </div>
+            )}
+
             {/* Campo Email */}
             <div className="space-y-2">
               <label className="text-xs font-label-sm font-semibold text-on-surface uppercase tracking-wider">
@@ -100,8 +143,14 @@ export default function LoginView() {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errorMensaje) setErrorMensaje(null);
+                  }}
                   className="w-full bg-background border border-on-surface/10 rounded-2xl py-3.5 pl-12 pr-4 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
                   placeholder="admin@cudii.mx"
                 />
@@ -120,8 +169,12 @@ export default function LoginView() {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errorMensaje) setErrorMensaje(null);
+                  }}
                   className="w-full bg-background border border-on-surface/10 rounded-2xl py-3.5 pl-12 pr-12 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
                   placeholder="••••••••"
                 />
