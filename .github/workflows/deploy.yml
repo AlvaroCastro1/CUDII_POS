@@ -10,21 +10,27 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-
       - name: Ejecutar deploy en VPS vía SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
+          script_stop: true
           script: |
-            cd /root/Public/CUDII_POS || exit 1
-            echo "Pulling latest changes..."
-            git pull origin main
-            echo "Rebuilding containers..."
+            set -e
+            cd /home/Public/Git/CUDII_POS
+
+            /usr/local/bin/tg-notify INFO "🚀 <b>Iniciando despliegue de CUDII POS...</b>"
+
+            echo "Descargando últimos cambios..."
+            git fetch origin main
+            git reset --hard origin/main
+
+            echo "Reconstruyendo y levantando contenedores..."
             docker compose -f docker-compose.prod.yml up -d --build api frontend
-            echo "Limpiando imágenes docker en desuso..."
+
+            echo "Limpiando imágenes Docker en desuso..."
             docker image prune -f
-            echo "Deploy OK!"
+
+            /usr/local/bin/tg-notify OK "✅ <b>Despliegue de CUDII POS completado</b>"
